@@ -33,7 +33,7 @@ def simulate(settings: dict, win_rate: float, trading_day_count: int,
     passed = locked = 0
     pass_days, first_payout_days = [], []
     for _ in range(runs):
-        days = [{"date": d, "planned": 0.0,
+        days = [{"date": d, "planned_override": 0.0,
                  "actual": avg_win if rng.random() < win_rate else -abs(avg_loss)}
                 for d in dates]
         rows = compute(days, settings)

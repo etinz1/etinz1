@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MNQ Fleet Tracker</title>
+  <title>Prop Trading Journal</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
 </head>
@@ -12,103 +12,230 @@
   <div class="brand">
     <span class="logo">◆</span>
     <div>
-      <h1>MNQ 25k Fleet · Dec 2026</h1>
+      <h1>Prop Trading Journal</h1>
       <p class="sub" id="fleetLine">Loading…</p>
     </div>
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dashboard">Dashboard</button>
-    <button class="tab" data-tab="daily">Daily Tracker</button>
-    <button class="tab" data-tab="costs">Costs &amp; Copier</button>
+    <button class="tab" data-tab="journal">Journal</button>
+    <button class="tab" data-tab="accounts">Accounts</button>
+    <button class="tab" data-tab="payouts">Payouts &amp; Tax</button>
+    <button class="tab" data-tab="costs">Expenses &amp; Copier</button>
+    <button class="tab" data-tab="plan">Dec Plan</button>
     <button class="tab" data-tab="rules">Rulebook</button>
     <button class="tab" data-tab="settings">Settings</button>
   </nav>
   <div class="actions">
-    <a class="btn ghost" href="/export/daily.csv">⬇ CSV</a>
-    <a class="btn" href="/export/tracker.xlsx">⬇ Excel (live formulas)</a>
+    <details class="menu">
+      <summary class="btn">⬇ Export</summary>
+      <div class="menu-list">
+        <a href="/export/tracker.xlsx">Excel workbook (live formulas)</a>
+        <a href="#" id="exportReport">Current dashboard period (CSV)</a>
+        <a href="/export/journal.csv">Journal (CSV)</a>
+        <a href="/export/payouts.csv">Payouts (CSV)</a>
+        <a href="/export/expenses.csv">Expenses (CSV)</a>
+        <a href="/export/plan.csv">December plan (CSV)</a>
+      </div>
+    </details>
     <button class="btn ghost" id="themeBtn" title="Toggle light/dark">Theme</button>
   </div>
 </header>
 
 <main>
+  <p class="estimate">Every figure is an <b>estimate</b> built from what you record. Check balances and rules with each firm's dashboard, and tax numbers with a tax professional.</p>
+
   <!-- ================= DASHBOARD ================= -->
   <section id="tab-dashboard" class="panel active">
-    <div class="row-between">
-      <div class="milestones" id="milestones"></div>
-      <div class="seg" id="viewSeg">
-        <button data-view="projected" class="on">Month-end projection</button>
-        <button data-view="realized">Realized to date</button>
+    <div class="row-between periodbar">
+      <div class="seg" id="kindSeg">
+        <button data-kind="week">Week</button><button data-kind="month" class="on">Month</button>
+        <button data-kind="quarter">Quarter</button><button data-kind="year">Year</button><button data-kind="all">All</button>
+      </div>
+      <div class="inline">
+        <button class="btn ghost" id="prevP" aria-label="Previous period">◀</button>
+        <b id="periodLabel" class="plabel">…</b>
+        <button class="btn ghost" id="nextP" aria-label="Next period">▶</button>
+        <button class="btn ghost" id="todayP">Today</button>
+        <select id="groupSel"><option value="all">All accounts</option></select>
       </div>
     </div>
-    <div class="kpis" id="kpis"></div>
+    <div id="alerts" class="alerts"></div>
+
+    <h2 class="sect">Trading <span class="dim">account P&amp;L across all logged accounts. This is not cash.</span></h2>
+    <div class="kpis" id="tradeKpis"></div>
+    <h2 class="sect">Cash &amp; taxes <span class="dim">payouts received and expenses paid in this period</span></h2>
+    <div class="kpis" id="cashKpis"></div>
 
     <div class="grid2">
-      <div class="card"><h3>Cumulative payouts</h3><p class="hint">Net (after 90/10 split) vs after the 35.5% tax reserve. Dashed = projected from plan.</p><div class="chart"><canvas id="chCum"></canvas></div></div>
-      <div class="card"><h3>Daily net payout by firm</h3><p class="hint">Payouts start after the 5-day buffer phase. Tradeify 5× pays each green day (min $250 above buffer); MFFU 2× needs $500 above buffer.</p><div class="chart"><canvas id="chFirm"></canvas></div></div>
-      <div class="card"><h3>Phase progress per account</h3><p class="hint">Eval target, buffer, and lock threshold. Cumulative profit resets when the funded phase begins.</p><div class="chart"><canvas id="chPhase"></canvas></div></div>
-      <div class="card"><h3>Fleet daily P&amp;L (7 accounts)</h3><p class="hint">Target <span id="fleetTgt"></span> · max fleet loss <span id="fleetMax"></span></p><div class="chart"><canvas id="chFleet"></canvas></div></div>
+      <div class="card"><h3>Equity curve</h3><p class="hint">Cumulative net P&amp;L of the selected accounts across this period.</p><div class="chart"><canvas id="chEquity"></canvas></div></div>
+      <div class="card"><h3>Breakdown</h3><p class="hint" id="bdHint">Net P&amp;L and payouts per sub-period.</p><div class="chart"><canvas id="chBreak"></canvas></div></div>
+      <div class="card"><h3>Cash flow</h3><p class="hint">Payouts received vs expenses vs the tax money to set aside.</p><div class="chart"><canvas id="chCash"></canvas></div></div>
+      <div class="card"><h3>Expenses by category</h3><p class="hint">Paid expenses in this period.</p><div class="chart"><canvas id="chExp"></canvas></div></div>
+    </div>
+    <div class="card"><h3>Period breakdown</h3><div class="tablewrap"><table class="tbl" id="bdTable"></table></div></div>
+    <div class="grid2">
+      <div class="card"><h3>By account (this period)</h3><div class="tablewrap"><table class="tbl" id="byAcct"></table></div></div>
+      <div class="card"><h3>Account health right now</h3><p class="hint">Cushion = balance − drawdown floor. Stop-outs = how many full −16.5 pt stops at your size it can absorb.</p><div id="healthStrip" class="health"></div></div>
+    </div>
+  </section>
+
+  <!-- ================= JOURNAL ================= -->
+  <section id="tab-journal" class="panel">
+    <div class="card">
+      <div class="row-between">
+        <div><h3 id="jFormTitle">Log a trading day</h3>
+          <p class="hint">Copier mode writes the same per-account result to every account you tick. Edit a single account afterwards if one differed.</p></div>
+        <div class="seg" id="jModeSeg"><button data-mode="group" class="on">Copy group</button><button data-mode="single">Single account</button></div>
+      </div>
+      <form id="jForm" class="jform">
+        <label>Date<input type="date" name="date" required></label>
+        <label class="grp-only">Copy group<select name="group" id="jGroup"></select></label>
+        <label class="single-only">Account<select name="account_id" id="jAccount"></select></label>
+        <label>Net P&amp;L / account<input type="number" step="0.01" name="net_pnl" required placeholder="e.g. 300 or -200" class="big"></label>
+        <div class="quick"><span class="dim">Quick:</span>
+          <button type="button" class="btn ghost xs" data-q="300">+300</button>
+          <button type="button" class="btn ghost xs" data-q="150">+150</button>
+          <button type="button" class="btn ghost xs" data-q="0">0</button>
+          <button type="button" class="btn ghost xs" data-q="-100">−100</button>
+          <button type="button" class="btn ghost xs" data-q="-200">−200</button></div>
+        <label>Commissions / acct<input type="number" step="0.01" name="commissions" placeholder="0"></label>
+        <label>Contracts<input type="number" step="1" name="contracts" placeholder="3"></label>
+        <label>Trades<input type="number" step="1" name="trades"></label>
+        <label>Wins<input type="number" step="1" name="wins"></label>
+        <label>Losses<input type="number" step="1" name="losses"></label>
+        <label title="Highest open profit during the day (used for intraday-trailing accounts)">Intraday high P&amp;L<input type="number" step="0.01" name="peak_pnl" placeholder="optional"></label>
+        <label title="Worst open drawdown during the day (checks if the floor was touched)">Intraday low P&amp;L<input type="number" step="0.01" name="low_pnl" placeholder="optional"></label>
+        <label>Session<select name="session" id="jSession"></select></label>
+        <label>Followed plan?<select name="followed_plan"><option value="">–</option><option value="1">Yes</option><option value="0">No</option></select></label>
+        <label class="wide2">Setup / tags<input name="setup" placeholder="e.g. ORB, VWAP reclaim"></label>
+        <label class="wide2">Mistakes<input name="mistakes" placeholder="e.g. moved stop, revenge trade"></label>
+        <label class="wide4">Notes<input name="notes" placeholder="What happened, market context, emotions…"></label>
+        <div class="wide4 grp-only"><span class="dim">Accounts:</span> <span id="jAcctChecks" class="checks"></span></div>
+        <div class="wide4 formbtns">
+          <button class="btn" type="submit" id="jSubmit">Save day</button>
+          <button class="btn ghost" type="button" id="jCancel" hidden>Cancel edit</button>
+          <span id="jPreview" class="dim"></span>
+        </div>
+      </form>
+    </div>
+    <div class="card">
+      <div class="row-between">
+        <h3>Journal entries</h3>
+        <div class="inline">
+          <input type="date" id="fFrom" title="From"> <input type="date" id="fTo" title="To">
+          <select id="fAcct"><option value="">All accounts</option></select>
+          <select id="fGroup"><option value="">All groups</option></select>
+          <button class="btn ghost xs" id="fClear">Clear</button>
+        </div>
+      </div>
+      <div class="tablewrap big"><table class="tbl" id="jTable"></table></div>
+    </div>
+  </section>
+
+  <!-- ================= ACCOUNTS ================= -->
+  <section id="tab-accounts" class="panel">
+    <div id="acctCards" class="acctgrid"></div>
+    <div class="card">
+      <div class="row-between"><h3>Balance vs drawdown floor</h3><select id="acctChartSel"></select></div>
+      <p class="hint">The gap between the two lines is the room you have before the account fails. Goal: never let it close.</p>
+      <div class="chart"><canvas id="chAcct"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>Account rules &amp; setup</h3>
+      <p class="hint">Each account has its own rules. <b>Check them with your firm.</b> For accounts that were already running before this journal (like the Apex PA 50k), enter the <b>opening balance</b> and <b>highest balance</b> as of the <b>opening date</b>. Activity before that date is ignored by the ledger but still counts for taxes.</p>
+      <div class="tablewrap"><table class="tbl" id="acctTable"></table></div>
+      <form id="acctAdd" class="inline addrow">
+        <input name="name" placeholder="New account name" required class="sm2">
+        <input name="firm" placeholder="Firm" class="sm2"><input name="program" placeholder="Program" class="sm2">
+        <select name="group_name" id="acctAddGroup"></select>
+        <input name="size" type="number" placeholder="Size" value="25000" class="sm">
+        <select name="start_phase"><option value="eval">Starts in eval</option><option value="funded">Funded / PA</option></select>
+        <button class="btn" type="submit">Add account</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= PAYOUTS & TAX ================= -->
+  <section id="tab-payouts" class="panel">
+    <div class="grid2">
+      <div class="card">
+        <h3 id="pFormTitle">Record a payout</h3>
+        <form id="pForm" class="jform two">
+          <label>Requested on<input type="date" name="date" required></label>
+          <label>Account<select name="account_id" id="pAccount"></select></label>
+          <label>Gross withdrawn from account<input type="number" step="0.01" name="gross" required></label>
+          <label>Net received (after split/fees)<input type="number" step="0.01" name="net" placeholder="auto"></label>
+          <label>Status<select name="status"><option value="requested">Requested</option><option value="paid">Paid (received)</option><option value="denied">Denied</option></select></label>
+          <label>Received on<input type="date" name="paid_date"></label>
+          <label>Method<input name="method" placeholder="Rise, ACH, crypto…"></label>
+          <label>Notes<input name="notes"></label>
+          <div class="wide4 taxbox" id="pPreview"></div>
+          <div class="wide4 formbtns"><button class="btn" type="submit">Save payout</button><button class="btn ghost" type="button" id="pCancel" hidden>Cancel edit</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Eligible right now (estimated)</h3>
+        <p class="hint">Funded accounts past their buffer days, with at least the minimum above buffer. Click to pre-fill the form.</p>
+        <div id="eligible"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Payout ledger</h3>
+      <div class="tablewrap"><table class="tbl" id="pTable"></table></div>
     </div>
 
     <div class="card">
       <div class="row-between">
+        <div><h3>Estimated taxes</h3>
+          <p class="hint">Cash basis: a payout counts when you receive it. Rule: set aside <b id="taxRateLbl"></b> of every net payout. The estimate below also subtracts deductible expenses. Periods follow the IRS / Oklahoma estimated-payment schedule.</p></div>
+        <select id="taxYear"></select>
+      </div>
+      <div class="kpis" id="taxKpis"></div>
+      <div class="tablewrap"><table class="tbl" id="taxTable"></table></div>
+      <div class="grid2 mt">
         <div>
-          <h3>Scenario simulator</h3>
-          <p class="hint">Monte Carlo: random green (+avg win) and red (−avg loss) days run through the same engine as the tracker. 100% = deterministic plan.</p>
+          <h3>Record an estimated tax payment</h3>
+          <form id="tpForm" class="inline addrow">
+            <input type="date" name="date" required>
+            <select name="period"><option value="1">Period 1</option><option value="2">Period 2</option><option value="3">Period 3</option><option value="4">Period 4</option></select>
+            <select name="jurisdiction"><option>Federal</option><option>Oklahoma</option></select>
+            <input type="number" step="0.01" name="amount" placeholder="Amount" class="sm" required>
+            <input name="notes" placeholder="Notes / confirmation #" class="sm2">
+            <button class="btn" type="submit">Add</button>
+          </form>
+          <div class="tablewrap mt"><table class="tbl" id="tpTable"></table></div>
+        </div>
+        <div class="hint taxnotes">
+          <p><b>How the numbers work:</b> Reserve rule = tax rate × net payouts. Est. liability = tax rate × (payouts − deductible expenses), calculated year-to-date. "Est. due this period" is the increase since the previous period.</p>
+          <p>Prop-firm payouts are usually reported as <b>1099 contractor income</b>: ordinary income plus self-employment tax, not Section 1256 60/40 treatment. Evaluation, activation, copier and data fees are usually deductible business expenses.</p>
+          <p>Due dates: Apr 15 · Jun 15 · Sep 15 · Jan 15 (federal 1040-ES and Oklahoma OW-8-ES).</p>
         </div>
       </div>
-      <form id="simForm" class="simform">
-        <label>Win rates (%)<input name="win_rates" value="65, 75, 85, 100"></label>
-        <label>Trading days<input name="trading_days" type="number" min="1" max="22" value="22"></label>
-        <label>Avg green day / acct<input name="avg_win" type="number" step="1" value="300"></label>
-        <label>Avg red day / acct<input name="avg_loss" type="number" step="1" value="200"></label>
-        <label>Runs<input name="runs" type="number" min="100" max="20000" step="100" value="2000"></label>
-        <button class="btn" type="submit">Run simulation</button>
-      </form>
-      <div class="simout">
-        <div class="tablewrap"><table class="tbl" id="simTable"></table></div>
-        <div class="chart"><canvas id="chSim"></canvas></div>
-      </div>
     </div>
   </section>
 
-  <!-- ================= DAILY ================= -->
-  <section id="tab-daily" class="panel">
-    <div class="row-between toolbar">
-      <div class="inline">
-        <label class="inline">Set all planned to
-          <input id="planAllVal" type="number" step="1" value="300" class="sm"></label>
-        <button class="btn ghost" id="planAllBtn">Apply</button>
-        <button class="btn ghost danger" id="clearActBtn">Clear all actuals</button>
-      </div>
-      <p class="hint">Type into <b>Actual Net / Acct</b>. Blank = use the planned value. Rows with actuals are highlighted.</p>
-    </div>
-    <div class="tablewrap big"><table class="tbl daily" id="dailyTable"></table></div>
-  </section>
-
-  <!-- ================= COSTS & COPIER ================= -->
+  <!-- ================= EXPENSES & COPIER ================= -->
   <section id="tab-costs" class="panel">
     <div class="kpis" id="costKpis"></div>
     <div class="grid2">
-      <div class="card">
-        <h3>Funding flow</h3>
-        <div id="flow" class="flow"></div>
-      </div>
-      <div class="card">
-        <h3>Apex PA, kept separate</h3>
-        <p class="hint">Apex PA results are <b>never</b> added to the 25k fleet's $300/day P&amp;L or payout formulas.</p>
-        <div id="apexCtx"></div>
-      </div>
+      <div class="card"><h3>Funding flow</h3><div id="flow" class="flow"></div></div>
+      <div class="card"><h3>Expenses by category (all time)</h3><div class="tablewrap"><table class="tbl" id="catTable"></table></div></div>
     </div>
     <div class="card">
-      <h3>Cost ledger</h3>
+      <h3>Expense ledger</h3>
+      <p class="hint">Record every purchase: evaluations, activations, resets, copier, data, software. <b>Planned</b> expenses count against the reserve but not against taxes until they are marked <b>paid</b>.</p>
       <div class="tablewrap"><table class="tbl" id="costTable"></table></div>
       <form id="costForm" class="inline addrow">
-        <input name="date" type="date" value="2027-01-01">
-        <select name="category"><option>Copier</option><option>Evaluation</option><option>Activation</option><option>Data/Platform</option><option>Other</option></select>
+        <input name="date" type="date" required>
+        <select name="category" id="costCat"></select>
+        <input name="vendor" placeholder="Vendor" class="sm2">
         <input name="description" placeholder="Description" class="wide" required>
-        <input name="qty" type="number" step="1" value="1" class="sm">
+        <select name="group_name" id="costGroup"></select>
+        <input name="qty" type="number" step="1" value="1" class="xs">
         <input name="unit_cost" type="number" step="0.01" placeholder="Unit $" class="sm" required>
-        <button class="btn" type="submit">Add cost</button>
+        <select name="status"><option value="paid">Paid</option><option value="planned">Planned</option></select>
+        <button class="btn" type="submit">Add expense</button>
       </form>
     </div>
     <div class="card">
@@ -119,39 +246,71 @@
     </div>
   </section>
 
+  <!-- ================= DEC PLAN ================= -->
+  <section id="tab-plan" class="panel">
+    <div class="row-between">
+      <div class="milestones" id="milestones"></div>
+      <div class="seg" id="viewSeg"><button data-view="projected" class="on">Month-end projection</button><button data-view="realized">Realized to date</button></div>
+    </div>
+    <div class="kpis" id="planKpis"></div>
+    <div class="grid2">
+      <div class="card"><h3>Cumulative payouts (plan)</h3><p class="hint">Dashed = projected from plan; solid = from journal actuals.</p><div class="chart"><canvas id="chCum"></canvas></div></div>
+      <div class="card"><h3>Daily net payout by firm (plan)</h3><p class="hint">Payouts start after the buffer phase.</p><div class="chart"><canvas id="chFirm"></canvas></div></div>
+      <div class="card"><h3>Phase progress per account</h3><p class="hint">Eval target, buffer, and lock threshold.</p><div class="chart"><canvas id="chPhase"></canvas></div></div>
+      <div class="card"><h3>Fleet daily P&amp;L (7 accounts)</h3><p class="hint">Target <span id="fleetTgt"></span> · max fleet loss <span id="fleetMax"></span></p><div class="chart"><canvas id="chFleet"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="row-between toolbar">
+        <form id="phasePlan" class="inline">
+          <b>Plan per account per day:</b>
+          <label class="inline">Eval <input type="number" name="planned_net_eval" class="sm"></label>
+          <label class="inline">Buffer <input type="number" name="planned_net_buffer" class="sm"></label>
+          <label class="inline">Funded (no consistency) <input type="number" name="planned_net_funded" class="sm"></label>
+          <button class="btn ghost" type="submit">Apply</button>
+          <button class="btn ghost" type="button" id="clearOv">Clear day overrides</button>
+        </form>
+        <p class="hint">Actuals come from the <b>Journal</b>: the average across logged 25k-fleet accounts that day.</p>
+      </div>
+      <div class="tablewrap big"><table class="tbl daily" id="dailyTable"></table></div>
+    </div>
+    <div class="card">
+      <h3>Scenario simulator</h3>
+      <p class="hint">Monte Carlo: random green and red days run through the plan engine. 100% = the deterministic plan.</p>
+      <form id="simForm" class="simform">
+        <label>Win rates (%)<input name="win_rates" value="65, 75, 85, 100"></label>
+        <label>Trading days<input name="trading_days" type="number" min="1" max="22" value="22"></label>
+        <label>Avg green day / acct<input name="avg_win" type="number" step="1" value="300"></label>
+        <label>Avg red day / acct<input name="avg_loss" type="number" step="1" value="200"></label>
+        <label>Runs<input name="runs" type="number" min="100" max="20000" step="100" value="2000"></label>
+        <button class="btn" type="submit">Run simulation</button>
+      </form>
+      <div class="tablewrap"><table class="tbl" id="simTable"></table></div>
+      <div class="chart mt"><canvas id="chSim"></canvas></div>
+    </div>
+  </section>
+
   <!-- ================= RULEBOOK ================= -->
   <section id="tab-rules" class="panel">
     <div class="grid2">
       <div class="card">
-        <div class="row-between">
-          <h3>Daily rule checklist</h3>
-          <select id="ruleDay"></select>
-        </div>
+        <div class="row-between"><h3>Daily rule checklist</h3><select id="ruleDay"></select></div>
         <div id="ruleBadge" class="hint"></div>
         <ul class="checklist" id="checklist"></ul>
       </div>
-      <div class="card">
-        <h3>Month adherence</h3>
-        <div class="heat" id="heat"></div>
-        <p class="hint">Click a day to open its checklist.</p>
-      </div>
+      <div class="card"><h3>Month adherence</h3><div class="heat" id="heat"></div><p class="hint">Click a day to open its checklist.</p></div>
     </div>
     <div class="grid2">
-      <div class="card">
-        <h3>MNQ bracket / ATM reference</h3>
-        <div class="tablewrap"><table class="tbl" id="bracketTable"></table></div>
-      </div>
+      <div class="card"><h3>MNQ bracket / ATM reference</h3><div class="tablewrap"><table class="tbl" id="bracketTable"></table></div></div>
       <div class="card">
         <h3>Sizing (2–4 MNQ)</h3>
         <div class="tablewrap"><table class="tbl" id="sizingTable"></table></div>
-        <h3 class="mt">Sessions</h3>
+        <h3 class="mt">Rules to never blow an account</h3>
         <ul class="plain">
-          <li><b>NYSE Morning</b> 9:30–11:30 AM ET (primary)</li>
-          <li><b>London</b> session</li>
-          <li><b>5:00 PM CT</b> Globex open. These trades count toward the <i>next</i> trading day's P&amp;L.</li>
-          <li>Flat before <b>4:10 PM ET</b>, every day</li>
-          <li><b>Dec 24 &amp; Dec 31:</b> 9:30–11:00 AM ET focus only (thin holiday liquidity)</li>
+          <li><b>Buffer first.</b> Build the full buffer before increasing size or taking a payout. Funded accounts have no consistency rule, so after the buffer you can trade bigger on strong days.</li>
           <li>Hard stop: <b>−$200/acct</b> or <b>2 consecutive losses</b>. Target <b>+$300 net</b> (≈ $305–$310 gross).</li>
+          <li>When an account shows <b>CAUTION</b> (fewer than 6 stop-outs of cushion), cut to 2 MNQ. At <b>DANGER</b> (fewer than 3), stop trading it until the cushion is rebuilt.</li>
+          <li>Sessions: NYSE AM 9:30–11:30 ET · London · 5:00 PM CT open (counts toward the next day). Flat before <b>4:10 PM ET</b>.</li>
+          <li><b>Dec 24 &amp; Dec 31:</b> 9:30–11:00 AM ET focus only.</li>
         </ul>
       </div>
     </div>
@@ -161,7 +320,7 @@
   <section id="tab-settings" class="panel">
     <form id="settingsForm" class="card">
       <div class="row-between"><h3>Parameters</h3><button class="btn" type="submit">Save &amp; recalculate</button></div>
-      <p class="hint">Every formula in the app and in the Excel export reads from these values. Values marked ⚠ are placeholders, so set them to your firm's current rule or your real commission.</p>
+      <p class="hint">These drive the December plan, the tax reserve, the risk levels and the MNQ reference. Per-account firm rules are set in the <b>Accounts</b> tab. ⚠ marks placeholders you should verify.</p>
       <div id="settingsGrid" class="settings"></div>
     </form>
   </section>

@@ -34,6 +34,7 @@ class DayRow:
     weekday: str
     holiday_adjacent: bool
     planned: float
+    planned_override: float | None
     actual: float | None
     effective: float
     is_actual: bool
@@ -67,7 +68,11 @@ def lock_label(s: dict) -> str:
 
 
 def compute(days: list[dict], s: dict) -> list[DayRow]:
-    """days: [{date: 'YYYY-MM-DD', planned: float, actual: float|None}] in order."""
+    """days: [{date, planned_override: float|None, actual: float|None}] in order.
+
+    Planned value = per-day override if set, else the phase default
+    (planned_net_eval / planned_net_buffer / planned_net_funded).
+    """
     n_accts = fleet_size(s)
     rows: list[DayRow] = []
     phase, cum, locked = "Eval", 0.0, False
@@ -81,11 +86,20 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
         if phase == "Eval" and rows and rows[-1].phase == "Eval" and rows[-1].phase_cum >= s["eval_target"]:
             phase, cum = "Funded", 0.0
 
-        actual = d.get("actual")
-        eff = float(actual) if actual is not None else float(d["planned"])
-        cum += eff
         if phase == "Funded":
             funded_day += 1
+        override = d.get("planned_override")
+        if override is not None:
+            planned = float(override)
+        elif phase == "Eval":
+            planned = float(s["planned_net_eval"])
+        elif funded_day <= buffer_days:
+            planned = float(s["planned_net_buffer"])
+        else:
+            planned = float(s["planned_net_funded"])
+        actual = d.get("actual")
+        eff = float(actual) if actual is not None else planned
+        cum += eff
 
         if phase == "Eval":
             status = "EVAL PASSED" if cum >= s["eval_target"] else "In Eval"
@@ -115,7 +129,7 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
         rows.append(DayRow(
             day_num=i + 1, date=d["date"], weekday=dt.strftime("%a"),
             holiday_adjacent=dt in HOLIDAY_ADJACENT,
-            planned=float(d["planned"]), actual=actual, effective=eff,
+            planned=planned, planned_override=override, actual=actual, effective=eff,
             is_actual=actual is not None, fleet_pnl=eff * n_accts,
             phase=phase, phase_cum=cum, funded_day=funded_day, remaining=remaining, locked=locked,
             status=status, loss_breach=eff < -s["daily_max_loss"],

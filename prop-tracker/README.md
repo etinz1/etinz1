@@ -1,7 +1,12 @@
-# MNQ 25k Fleet Tracker: December 2026
+# Prop Trading Journal
 
-A local dashboard and tracker for the 7-account MNQ fleet: 5× Tradeify Select Daily 25k and 2× MFFU Rapid EOD 25k.
-It runs on Flask with SQLite and has CSV and Excel exports. Everything runs on your own machine with no outside services. Chart.js is bundled in `static/vendor/`.
+A local trading journal and dashboard for your prop accounts. You record everything by hand: every account's daily P&L, every payout, every purchase and every estimated tax payment.
+The app then shows where you stand for any **week, month, quarter or year**, how close each account is to its drawdown floor, and **what to save for taxes after every payout**. Everything recalculates as soon as you save.
+
+> All figures are **estimates** built from what you enter. The firm's dashboard is the source of truth for balances and rules, and a tax professional for taxes.
+> Nothing here connects to a broker, copier or firm. It's manual entry only.
+
+Built with Flask and SQLite, plus CSV and Excel exports. It runs entirely on your machine. Chart.js is bundled in `static/vendor/`.
 
 ## Run it locally
 
@@ -15,75 +20,56 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Then open **http://127.0.0.1:5000**.
+Then open **http://127.0.0.1:5000**. On later runs use `./run.sh` (macOS/Linux) or `run.bat` (Windows).
+Your data is saved in `data/tracker.db`. **Back up that file**, because it is your journal. Run the tests with `pytest`.
 
-On later runs, start it with `./run.sh` on macOS/Linux or `run.bat` on Windows. Set `PORT=5055` to use a different port.
-Your data is saved in `data/tracker.db`. Delete that file to reset everything to the default $300/day plan.
+## Accounts it starts with
 
-Run the tests with `pytest`. The Excel formula check needs LibreOffice and is skipped if it isn't installed.
+| Account | Firm / program | Group | Starts as |
+|---|---|---|---|
+| TDY-1 … TDY-5 | Tradeify Select Daily 25k | 25k Fleet | Eval ($1,500 target, $1,000 EOD trailing DD) |
+| MFFU-1, MFFU-2 | MFFU Rapid EOD 25k | 25k Fleet | Eval |
+| APEX-50K | Apex PA 50k | Apex PA | **Active PA.** Enter its current balance and highest balance in Accounts |
+| APEX-25K | Apex PA 25k | Apex PA | **Pending.** $99 activation is a planned expense; set status to *active* once activated |
 
-## Project layout
-
-```
-prop-tracker/
-├── app.py                 Flask routes (JSON API + exports)
-├── tracker/
-│   ├── config.py          Default parameters, Dec 2026 calendar, checklist items, seed costs/connections
-│   ├── engine.py          Calculation engine; every number comes from here
-│   ├── simulator.py       Monte Carlo win-rate scenarios (uses the same engine)
-│   ├── service.py         Builds the full app state
-│   ├── db.py              SQLite persistence
-│   └── exporters.py       CSV (values) and XLSX (live formulas)
-├── templates/index.html   Single-page UI
-├── static/                app.js, style.css, vendor/chart.umd.js
-├── tests/                 Engine, API and Excel-formula checks
-└── data/                  tracker.db (created on first run, git-ignored)
-```
+You can add, edit or close accounts any time. Each account has its own rules: drawdown type and amount, eval target, buffer, buffer days, minimum payout, split, and daily loss limit.
 
 ## Tabs
 
-| Tab | What it does |
+| Tab | What it's for |
 |---|---|
-| **Dashboard** | KPI cards (gross P&L, locked buffer capital, net payouts by firm, 35.5% tax reserve, true after-tax take-home), with a toggle between **month-end projection** and **realized to date**. Four charts and the win-rate scenario simulator. |
-| **Daily Tracker** | All 22 sessions (Dec 25 skipped). Type into **Actual Net / Acct** and every column recalculates immediately. A blank cell uses the planned value. You can also edit planned values and notes. |
-| **Costs & Copier** | Cost ledger (add, edit, delete), the $2,000 → $1,000 / $1,000 funding flow, the remaining prop reserve, and the Tradesyncer Pro 4-connection copy-group diagram showing Apex PA isolated from the 25k group. |
-| **Rulebook** | Daily rule checklist (the holiday-window item appears only on Dec 24 and Dec 31), a month adherence grid, the bracket/ATM dollar reference, the 2–4 MNQ sizing table, and the session rules. |
-| **Settings** | Every parameter. The app and the Excel export both read from these values. |
+| **Dashboard** | Pick Week / Month / Quarter / Year / All and an account group. **Trading** cards: net P&L, green/red days, day and trade win rate, profit factor, average green/red day, best/worst day, max drawdown, rule adherence. **Cash & taxes** cards: payouts received and pending, expenses, net cash, *save for taxes*, *safe to spend*, after-tax take-home. Also four charts, a sub-period breakdown table, a per-account table, live account health, and alerts (danger accounts, eligible payouts, next tax due date). |
+| **Journal** | Log a day. **Copy group** mode writes the same per-account result to every ticked account; **Single account** mode logs one. Optional fields: commissions, contracts, trades and wins/losses, intraday high and low P&L, session, setup, mistakes, followed-plan flag, notes. The entries table can be filtered, edited and deleted. |
+| **Accounts** | One card per account: balance, drawdown floor, **cushion**, **stop-outs it can absorb**, risk level (SAFE / CAUTION / DANGER / BLOWN), buffer progress, withdrawable amount, lifetime P&L. A balance-vs-floor chart, and an editable rules table. |
+| **Payouts & Tax** | Record payouts. The form shows *save $X for taxes, $Y is safe to spend* before you save. An "eligible right now" list pre-fills the form. The payout ledger lets you mark payouts paid or denied. **Estimated taxes** by IRS/Oklahoma period, with a federal 1040-ES vs Oklahoma OW-8-ES split, recorded tax payments, and *what should be in tax savings now*. |
+| **Expenses & Copier** | Every purchase, marked paid or planned and deductible or not. Funding flow, totals by category, and the Tradesyncer 4-connection copy-group diagram. |
+| **Dec Plan** | The December projection for the 25k fleet (5 eval days → 5 buffer days → payouts). Separate plan values for the eval, buffer and funded phases; funded has no consistency rule, so you can plan more there. Actuals come from the journal. Includes the Monte Carlo simulator. |
+| **Rulebook** | Daily rule checklist, month adherence grid, bracket and sizing reference, never-blow-an-account rules. |
+| **Settings** | Plan parameters, tax rates, risk thresholds, MNQ execution reference. |
 
-## How the math works (`tracker/engine.py`)
+## How the account ledger works (`tracker/ledger.py`)
 
-All 7 accounts are copier-mirrored, so they all get the same per-account net.
+- **Eval:** profit accumulates until the account's eval target is met (and the eval consistency limit, if you set one). The next traded day starts the **funded account fresh at its size**. Funded accounts have **no consistency rule**.
+- **Buffer first:** the first *N* funded days (default 5) build the buffer, and no payout is eligible until they're done. After that, withdrawable = balance − (size + buffer). It's eligible once that is at least the firm's minimum.
+- **Drawdown floor:** trailing = min(highest balance − max DD, size + $100); it locks at size + $100. Static floors don't move. For intraday-trailing accounts (Apex), the trail also follows the intraday high you log.
+- **Never blow an account:** cushion = balance − floor, and stop-outs = cushion ÷ (one full −16.5 pt stop at your size, with commission). SAFE means 6 or more stop-outs, CAUTION 3–6, DANGER below 3. Both thresholds are in Settings. If a close, or a logged intraday low, touches the floor, the account is flagged BLOWN (estimate).
+- **Opening date:** for accounts that already existed (APEX-50K), the ledger starts at the opening date with the opening balance and highest balance you enter. Earlier payouts still count for taxes.
 
-1. **Eval:** cumulative profit builds until it reaches **$1,500**. That day shows `EVAL PASSED`.
-2. **Sim Funded** starts at the next session, and cumulative phase profit **resets to 0**. The first **5 funded sessions** (`buffer_days`) are the buffer phase: status `Building Buffer`, no withdrawals. After the 5th buffer day, once funded profit is at least **$1,200**, it shows `LOCKED ($25,100)` and never goes back.
-3. **Payouts** are calculated per firm, only on green funded days after the buffer phase. Withdrawable = funded profit − $1,100 buffer − amount already withdrawn. If that's at least the firm's minimum (Tradeify $250, MFFU $500), the full amount is requested.
-   Net payout = gross × 90% × number of accounts.
-4. **Tax reserve** = 35.5% of net payouts. **True take-home** = net payouts − tax − costs.
+## How taxes are estimated (`tracker/periods.py`)
 
-With the default $300/day plan this gives your numbers exactly:
-
-| Milestone | Date | Amount |
-|---|---|---|
-| Eval passed (5 days) | Dec 7 | $1,500 per account |
-| Buffer built and locked (5 days) | Dec 14 | $1,500 per account |
-| First Tradeify payout | Dec 15 | $3,150 net (5 × $700 × 90%) |
-| Each later Tradeify green day | | $1,350 net |
-| First MFFU payout | Dec 15 | $1,260 net (2 × $700 × 90%) |
-| Each later MFFU payout (every 2 green days) | | $1,080 net |
-| Month total | | $24,660 net · $8,754.30 tax reserve · $15,303.70 true take-home after $602 in costs |
-
-Losses work as you'd expect. A red eval day pushes back the pass date. A red funded day blocks payouts until the balance is back above buffer plus the firm's minimum. Any day below −$200 is flagged `BREACH`.
+- **Cash basis:** a payout counts on the date you receive it.
+- **Reserve rule:** save 35.5% of every net payout. This is shown on each payout and in every period.
+- **Estimated liability:** 35.5% × (payouts − deductible expenses), year-to-date. Each IRS period's "est. due" is the increase over the previous period. Due dates: **Apr 15 · Jun 15 · Sep 15 · Jan 15**.
+- **Oklahoma share:** the Oklahoma portion of the 35.5% (default 4.75%, ⚠ verify) goes to OW-8-ES; the rest goes to federal 1040-ES.
+- The $2,000 Apex PA payout is pre-loaded as **2026 income**. ⚠ Confirm its date and amount in the payout ledger.
 
 ## Exports
 
-- **CSV** (`⬇ CSV`) is the computed daily table as plain values, with a totals row.
-- **Excel** (`⬇ Excel`) is a workbook with the sheets *Settings, Summary, Daily, Costs, Checklist, Copier*. Every calculated cell is a **live formula** that reads named cells on the Settings sheet (`S_eval_target`, `S_tax_rate`, …).
-  Change an *Actual Net/Acct* cell (yellow) or any setting in Excel and the whole workbook recalculates. A test recalculates the workbook in LibreOffice and checks it matches the engine.
+- **Excel workbook:** Settings, Journal, Payouts, Expenses, TaxPayments, **Tax**, **Periods** (weekly, monthly, quarterly and yearly summaries), Accounts snapshot, Plan, Plan Summary, Checklist, Copier. Tax, Periods, Payouts and Plan use **live formulas** (SUMIFS and so on), so editing a yellow cell recalculates the workbook. A test recalculates it in LibreOffice and checks it matches the app.
+- **CSV:** journal, payouts, expenses, December plan, and the current dashboard period.
 
-## Placeholders to set yourself (marked ⚠ in the app)
+## Placeholders to check (⚠)
 
-- **Consistency limit %** defaults to 40%. Set it to your firm's current eval consistency rule.
-- **Commission RT / contract** defaults to $1.50. Set it to your actual MNQ round-turn commission so the bracket net values are right.
-- Firm rules change often. Check the buffer, minimum withdrawals and split against Tradeify's and MFFU's current terms before you rely on the numbers.
-
-The **Apex PA** accounts appear only as the funding source and as copy group A. They are never included in the 25k fleet's P&L or payout formulas.
+- Each firm's drawdown amount and type, buffer, minimum payout and split (Accounts tab). The Apex values are best guesses.
+- Eval consistency limit (default 40%, eval only) and your MNQ commission (default $1.50 round-turn per contract).
+- Oklahoma share of the tax rate, and the APEX-50K opening balance and highest balance.
