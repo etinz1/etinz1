@@ -55,8 +55,8 @@ prop-tracker/
 All 7 accounts are copier-mirrored, so they all get the same per-account net.
 
 1. **Eval:** cumulative profit builds until it reaches **$1,500**. That day shows `EVAL PASSED`.
-2. **Sim Funded** starts at the next session, and cumulative phase profit **resets to 0**. Status reads `Building Buffer` until funded profit reaches **$1,200**. From then on it shows `LOCKED ($25,100)` and never goes back.
-3. **Payouts** are calculated per firm, and only on green funded days. Withdrawable = funded profit − $1,100 buffer − amount already withdrawn. If that's at least the firm's minimum (Tradeify $250, MFFU $500), the full amount is requested.
+2. **Sim Funded** starts at the next session, and cumulative phase profit **resets to 0**. The first **5 funded sessions** (`buffer_days`) are the buffer phase: status `Building Buffer`, no withdrawals. After the 5th buffer day, once funded profit is at least **$1,200**, it shows `LOCKED ($25,100)` and never goes back.
+3. **Payouts** are calculated per firm, only on green funded days after the buffer phase. Withdrawable = funded profit − $1,100 buffer − amount already withdrawn. If that's at least the firm's minimum (Tradeify $250, MFFU $500), the full amount is requested.
    Net payout = gross × 90% × number of accounts.
 4. **Tax reserve** = 35.5% of net payouts. **True take-home** = net payouts − tax − costs.
 
@@ -64,9 +64,9 @@ With the default $300/day plan this gives your numbers exactly:
 
 | Milestone | Date | Amount |
 |---|---|---|
-| Eval passed | Dec 7 | $1,500 per account |
-| Buffer locked | Dec 11 | $1,200 per account |
-| First Tradeify payout | Dec 14 | $1,800 net (5 × $400 × 90%) |
+| Eval passed (5 days) | Dec 7 | $1,500 per account |
+| Buffer built and locked (5 days) | Dec 14 | $1,500 per account |
+| First Tradeify payout | Dec 15 | $3,150 net (5 × $700 × 90%) |
 | Each later Tradeify green day | | $1,350 net |
 | First MFFU payout | Dec 15 | $1,260 net (2 × $700 × 90%) |
 | Each later MFFU payout (every 2 green days) | | $1,080 net |

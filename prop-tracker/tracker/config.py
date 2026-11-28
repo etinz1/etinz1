@@ -30,6 +30,7 @@ DEFAULT_SETTINGS = {
     # --- Phase rules (shared by all 7 accounts) --------------------------
     "eval_target": 1500.0,               # eval profit target per account
     "consistency_limit_pct": 40.0,       # max single day as % of eval profit; SET TO YOUR FIRM'S RULE
+    "buffer_days": 5,                    # funded sessions spent building buffer before any payout
     "buffer_required": 1100.0,           # funded buffer that must stay in the account
     "lock_threshold": 1200.0,            # funded profit that locks the trailing floor
     "lock_floor": 25100.0,               # locked drawdown floor

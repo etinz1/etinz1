@@ -37,20 +37,26 @@ def test_plan_phases_and_lock():
     assert r["2026-12-04"].status == "In Eval"
     assert r["2026-12-07"].status == "EVAL PASSED" and r["2026-12-07"].phase_cum == 1500
     assert r["2026-12-08"].phase == "Funded" and r["2026-12-08"].phase_cum == 300   # reset at day 6
-    assert r["2026-12-10"].status == "Building Buffer"
-    assert r["2026-12-11"].status == "LOCKED ($25,100)" and r["2026-12-11"].phase_cum == 1200
-    assert r["2026-12-11"].total_net == 0
+    assert r["2026-12-11"].status == "Building Buffer" and r["2026-12-11"].funded_day == 4
+    assert r["2026-12-14"].status == "LOCKED ($25,100)" and r["2026-12-14"].phase_cum == 1500
+    assert r["2026-12-14"].funded_day == 5
+    assert all(r[d].total_net == 0 for d in ("2026-12-08", "2026-12-11", "2026-12-14"))
 
 
 def test_plan_payouts_match_spec():
     r = by_date(compute(plan(), S))
-    assert r["2026-12-14"].tdy_gross_per_acct == 400 and r["2026-12-14"].tdy_net == pytest.approx(1800)
-    assert r["2026-12-14"].mffu_net == 0
-    assert r["2026-12-15"].tdy_net == pytest.approx(1350)
+    # 5 eval days + 5 buffer days -> first payout on day 11 (Dec 15)
+    assert r["2026-12-15"].tdy_gross_per_acct == 700 and r["2026-12-15"].tdy_net == pytest.approx(3150)
     assert r["2026-12-15"].mffu_gross_per_acct == 700 and r["2026-12-15"].mffu_net == pytest.approx(1260)
-    assert r["2026-12-16"].mffu_net == 0
+    assert r["2026-12-16"].tdy_net == pytest.approx(1350) and r["2026-12-16"].mffu_net == 0
     assert r["2026-12-17"].mffu_net == pytest.approx(1080)        # every two green days
-    assert r["2026-12-14"].tax_reserve == pytest.approx(1800 * 0.355)
+    assert r["2026-12-15"].tax_reserve == pytest.approx((3150 + 1260) * 0.355)
+
+
+def test_buffer_days_4_restores_original_timeline():
+    r = by_date(compute(plan(), {**S, "buffer_days": 4}))
+    assert r["2026-12-11"].status == "LOCKED ($25,100)"
+    assert r["2026-12-14"].tdy_net == pytest.approx(1800)
 
 
 def test_plan_month_totals():
@@ -72,11 +78,10 @@ def test_actual_loss_delays_eval_and_flags_breach():
 
 
 def test_red_funded_day_blocks_payout_until_recovered():
-    rows = by_date(compute(plan({"2026-12-14": -200.0}), S))
-    assert rows["2026-12-14"].total_net == 0
-    # Dec 15: cum 1000+300 = 1300 -> 200 above buffer < $250 min -> no Tradeify payout yet
-    assert rows["2026-12-15"].tdy_net == 0
-    assert rows["2026-12-16"].tdy_gross_per_acct == 500
+    rows = by_date(compute(plan({"2026-12-15": -200.0}), S))
+    assert rows["2026-12-15"].total_net == 0
+    # Dec 16: cum 1300+300 = 1600 -> 500 above buffer -> Tradeify pays, MFFU pays exactly its $500 min
+    assert rows["2026-12-16"].tdy_gross_per_acct == 500 and rows["2026-12-16"].mffu_gross_per_acct == 500
 
 
 def _recalc_with_libreoffice(xlsx_path, outdir):

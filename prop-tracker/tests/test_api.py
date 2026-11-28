@@ -24,13 +24,13 @@ def test_state_and_actual_entry_recalculates(client):
     assert st["cost_summary"]["reserve_remaining"] == pytest.approx(398)
     base = st["kpis"]["projected"]["total_net"]
 
-    st = client.put("/api/days/2026-12-14", json={"actual": 450}).get_json()
-    row = next(r for r in st["rows"] if r["date"] == "2026-12-14")
-    assert row["is_actual"] and row["tdy_gross_per_acct"] == 550
-    assert st["kpis"]["last_actual_day"] == 10
+    st = client.put("/api/days/2026-12-15", json={"actual": 450}).get_json()
+    row = next(r for r in st["rows"] if r["date"] == "2026-12-15")
+    assert row["is_actual"] and row["tdy_gross_per_acct"] == 850
+    assert st["kpis"]["last_actual_day"] == 11
     assert st["kpis"]["projected"]["total_net"] != base
 
-    st = client.put("/api/days/2026-12-14", json={"actual": None}).get_json()
+    st = client.put("/api/days/2026-12-15", json={"actual": None}).get_json()
     assert st["kpis"]["projected"]["total_net"] == pytest.approx(base)
 
 

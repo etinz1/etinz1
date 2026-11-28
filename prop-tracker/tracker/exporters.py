@@ -29,7 +29,7 @@ SETTING_LABELS = {
     "daily_max_loss": "Daily max loss / account (hard lockout)",
     "gross_target_low": "Gross target low", "gross_target_high": "Gross target high",
     "eval_target": "Eval profit target / account", "consistency_limit_pct": "Consistency limit %",
-    "buffer_required": "Funded buffer required", "lock_threshold": "Lock threshold (funded profit)",
+    "buffer_days": "Buffer-building days (no payouts)", "buffer_required": "Funded buffer required", "lock_threshold": "Lock threshold (funded profit)",
     "lock_floor": "Locked drawdown floor", "starting_balance": "Starting balance",
     "tdy_accounts": "Tradeify accounts", "tdy_min_withdrawal": "Tradeify min withdrawal",
     "tdy_split": "Tradeify profit split", "mffu_accounts": "MFFU accounts",
@@ -131,15 +131,16 @@ def export_xlsx(settings: dict, days: list[dict], costs: list[dict], connections
                f'=IF(AND(H{p}="Eval",I{p}>=S_eval_target),"Funded",H{p})')
         d.cell(r, 9, f"=F{r}" if is_first else f"=IF(H{r}=H{p},I{p}+F{r},F{r})")
         d.cell(r, 10, f'=IF(H{r}="Eval",MAX(0,S_eval_target-I{r}),MAX(0,S_buffer_required-I{r}))')
-        d.cell(r, 11, f'=AND(H{r}="Funded",I{r}>=S_lock_threshold)' if is_first else
-               f'=OR(K{p},AND(H{r}="Funded",I{r}>=S_lock_threshold))')
+        fday = f'COUNTIF(H${first}:H{r},"Funded")'   # funded session number
+        lock_now = f'AND(H{r}="Funded",{fday}>=S_buffer_days,I{r}>=S_lock_threshold)'
+        d.cell(r, 11, f"={lock_now}" if is_first else f"=OR(K{p},{lock_now})")
         d.cell(r, 12, f'=IF(H{r}="Eval",IF(I{r}>=S_eval_target,"EVAL PASSED","In Eval"),'
                       f'IF(K{r},"LOCKED ($"&TEXT(S_lock_floor,"#,##0")&")","Building Buffer"))')
         d.cell(r, 13, f'=IF(F{r}<-S_daily_max_loss,"BREACH","")')
         for gcol, wcol, ncol, key in (("N", "O", "P", "tdy"), ("Q", "R", "S", "mffu")):
             prev_w = "0" if is_first else f"{wcol}{p}"
             avail = f"(I{r}-S_buffer_required-{prev_w})"
-            d[f"{gcol}{r}"] = (f'=IF(AND(H{r}="Funded",F{r}>0,{avail}>=S_{key}_min_withdrawal),{avail},0)')
+            d[f"{gcol}{r}"] = (f'=IF(AND(H{r}="Funded",{fday}>S_buffer_days,F{r}>0,{avail}>=S_{key}_min_withdrawal),{avail},0)')
             d[f"{wcol}{r}"] = f"={prev_w}+{gcol}{r}"
             d[f"{ncol}{r}"] = f"={gcol}{r}*S_{key}_split*S_{key}_accounts"
         d[f"T{r}"] = f"=P{r}+S{r}"

@@ -178,7 +178,7 @@ function renderDaily() {
       <td class="num"><input type="number" step="1" class="actual-in" data-key="actual" data-date="${r.date}" value="${r.actual ?? ""}" placeholder="—"></td>
       <td class="num ${cls(r.effective)}">${m2(r.effective)}${r.loss_breach ? ' <span class="badge b-breach">BREACH</span>' : ""}</td>
       <td class="num ${cls(r.fleet_pnl)}">${money(r.fleet_pnl)}</td>
-      <td class="l">${r.phase === "Eval" ? "Eval" : "Sim Funded"}</td>
+      <td class="l">${r.phase === "Eval" ? "Eval" : r.funded_day <= s.buffer_days ? `Buffer ${r.funded_day}/${s.buffer_days}` : "Sim Funded · payouts"}</td>
       <td class="num">${m2(r.phase_cum)}</td>
       <td class="num">${r.remaining > 0 ? m2(r.remaining) : '<span class="dim">$0.00</span>'}</td>
       <td class="l">${badge(r.status)}</td>
@@ -327,7 +327,7 @@ function renderRules() {
 // ---------- settings ----------
 const SETTINGS_GROUPS = [
   ["Daily plan", [["planned_net_per_acct", "Planned net / acct"], ["daily_max_loss", "Daily max loss / acct"], ["gross_target_low", "Gross target low"], ["gross_target_high", "Gross target high"]]],
-  ["Phases", [["eval_target", "Eval target / acct"], ["consistency_limit_pct", "Consistency limit % ⚠"], ["buffer_required", "Funded buffer"], ["lock_threshold", "Lock threshold"], ["lock_floor", "Locked floor"], ["starting_balance", "Starting balance"]]],
+  ["Phases", [["eval_target", "Eval target / acct"], ["buffer_days", "Buffer-building days"], ["consistency_limit_pct", "Consistency limit % ⚠"], ["buffer_required", "Funded buffer"], ["lock_threshold", "Lock threshold"], ["lock_floor", "Locked floor"], ["starting_balance", "Starting balance"]]],
   ["Tradeify Select Daily", [["tdy_accounts", "Accounts"], ["tdy_min_withdrawal", "Min withdrawal"], ["tdy_split", "Profit split (0–1)"]]],
   ["MFFU Rapid EOD", [["mffu_accounts", "Accounts"], ["mffu_min_withdrawal", "Min withdrawal"], ["mffu_split", "Profit split (0–1)"]]],
   ["Tax & capital", [["tax_rate", "Tax reserve rate (0–1)"], ["apex_payout_source", "Apex PA payout"], ["personal_take_home", "Personal take-home"], ["prop_allocation", "Prop allocation"], ["apex_pa_daily_pace", "Apex PA pace (context)"]]],

@@ -8,9 +8,11 @@ Model (all 7 accounts are copier-mirrored, so each gets the same per-account net
 * Phase "Eval": cumulative profit accumulates until it reaches `eval_target`.
   That day's status is "EVAL PASSED"; the next session starts the funded phase
   and cumulative phase profit resets to 0.
-* Phase "Funded": status is "Building Buffer" until cumulative funded profit
-  reaches `lock_threshold`; from then on it is permanently "LOCKED ($floor)".
-* Payouts (per firm): on a green funded day, withdrawable = funded profit
+* Phase "Funded": the first `buffer_days` funded sessions are the buffer-building
+  window (status "Building Buffer", no withdrawals). Once that window is done
+  AND cumulative funded profit >= `lock_threshold`, status is permanently
+  "LOCKED ($floor)".
+* Payouts (per firm): on a green funded day after the buffer window, withdrawable = funded profit
   - buffer - already withdrawn.  If withdrawable >= the firm's minimum, the whole
   amount is requested. Net payout = gross x split x number of accounts.
 * Tax reserve = tax_rate x total net payout.
@@ -38,6 +40,7 @@ class DayRow:
     fleet_pnl: float
     phase: str
     phase_cum: float
+    funded_day: int
     remaining: float
     locked: bool
     status: str
@@ -68,6 +71,8 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
     n_accts = fleet_size(s)
     rows: list[DayRow] = []
     phase, cum, locked = "Eval", 0.0, False
+    funded_day = 0
+    buffer_days = int(s["buffer_days"])
     withdrawn = {"tdy": 0.0, "mffu": 0.0}
     cum_net = cum_after_tax = 0.0
 
@@ -79,12 +84,14 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
         actual = d.get("actual")
         eff = float(actual) if actual is not None else float(d["planned"])
         cum += eff
+        if phase == "Funded":
+            funded_day += 1
 
         if phase == "Eval":
             status = "EVAL PASSED" if cum >= s["eval_target"] else "In Eval"
             remaining = max(0.0, s["eval_target"] - cum)
         else:
-            if not locked and cum >= s["lock_threshold"]:
+            if not locked and funded_day >= buffer_days and cum >= s["lock_threshold"]:
                 locked = True
             status = lock_label(s) if locked else "Building Buffer"
             remaining = max(0.0, s["buffer_required"] - cum)
@@ -92,7 +99,7 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
         payout = {}
         for key, _ in FIRMS:
             gross = 0.0
-            if phase == "Funded" and eff > 0:
+            if phase == "Funded" and funded_day > buffer_days and eff > 0:
                 avail = cum - s["buffer_required"] - withdrawn[key]
                 if avail >= s[f"{key}_min_withdrawal"]:
                     gross = avail
@@ -110,7 +117,7 @@ def compute(days: list[dict], s: dict) -> list[DayRow]:
             holiday_adjacent=dt in HOLIDAY_ADJACENT,
             planned=float(d["planned"]), actual=actual, effective=eff,
             is_actual=actual is not None, fleet_pnl=eff * n_accts,
-            phase=phase, phase_cum=cum, remaining=remaining, locked=locked,
+            phase=phase, phase_cum=cum, funded_day=funded_day, remaining=remaining, locked=locked,
             status=status, loss_breach=eff < -s["daily_max_loss"],
             tdy_gross_per_acct=payout["tdy"][0], tdy_withdrawn_per_acct=payout["tdy"][1],
             tdy_net=payout["tdy"][2],
