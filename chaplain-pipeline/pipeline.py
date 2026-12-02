@@ -23,7 +23,7 @@ from elevenlabs import VoiceSettings
 from elevenlabs.client import ElevenLabs
 from pydantic import BaseModel
 
-from captions import post_text
+from captions import post_text, words_from_alignment
 
 # Windows can't print emoji when output goes to a file or another program.
 for stream in (sys.stdout, sys.stderr):
@@ -118,8 +118,6 @@ def generate_voiceover(text, save_path):
 
     Returns (path, word timings for captions), or (None, None) on failure.
     """
-    from video import words_from_alignment
-
     print("🎙️ Sending script to ElevenLabs...")
 
     try:

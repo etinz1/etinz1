@@ -1,4 +1,4 @@
-"""The words that go with each video when it's posted: title, caption, disclaimer, hashtags."""
+"""Text for each video: the post's title, caption and hashtags, and word timings for on-screen captions."""
 
 # Money topics get this line under the caption, so no one takes a Short as advice.
 DISCLAIMER = "Not financial advice. Faith and education, not a trade signal."
@@ -33,3 +33,25 @@ def post_text(video_data):
         "CAPTION (Instagram, TikTok, Facebook, YouTube description):\n"
         f"{caption(video_data)}\n"
     )
+
+
+def words_from_alignment(alignment):
+    """Groups ElevenLabs character timings into [{"word", "start", "end"}]."""
+    words, current = [], None
+    for char, start, end in zip(
+        alignment.characters,
+        alignment.character_start_times_seconds,
+        alignment.character_end_times_seconds,
+    ):
+        if char.isspace():
+            if current:
+                words.append(current)
+                current = None
+        elif current is None:
+            current = {"word": char, "start": start, "end": end}
+        else:
+            current["word"] += char
+            current["end"] = end
+    if current:
+        words.append(current)
+    return words

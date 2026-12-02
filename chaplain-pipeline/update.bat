@@ -9,7 +9,7 @@ if not exist topics.txt curl -fsSL -o topics.txt "%BASE%/topics.txt"
 if not exist .venv\Scripts\activate.bat (echo Could not find the .venv folder here. See README.md, Setup. & pause & exit /b 1)
 call .venv\Scripts\activate.bat
 python -m pip install -q -U -r requirements.txt
-python -c "import anthropic, elevenlabs" 2>nul || (echo Fixing mismatched Python packages, one moment... & python -m pip install -q -U pydantic pydantic-core)
+python -c "import anthropic, elevenlabs, moviepy, imageio_ffmpeg, PIL, numpy" 2>nul || (echo Installing missing Python packages, one moment... & python -m pip install -q -U -r requirements.txt pydantic-core)
 echo.
 echo All up to date.
 pause

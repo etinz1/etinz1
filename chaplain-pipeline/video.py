@@ -63,28 +63,6 @@ CAPTION_COLORS = {
 }
 
 
-def words_from_alignment(alignment):
-    """Groups ElevenLabs character timings into [{"word", "start", "end"}]."""
-    words, current = [], None
-    for char, start, end in zip(
-        alignment.characters,
-        alignment.character_start_times_seconds,
-        alignment.character_end_times_seconds,
-    ):
-        if char.isspace():
-            if current:
-                words.append(current)
-                current = None
-        elif current is None:
-            current = {"word": char, "start": start, "end": end}
-        else:
-            current["word"] += char
-            current["end"] = end
-    if current:
-        words.append(current)
-    return words
-
-
 def estimate_words(text, duration):
     """Spreads words over the audio by length, for voiceovers made without timings."""
     tokens = text.split()
