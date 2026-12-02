@@ -7,3 +7,4 @@ requests
 numpy
 pillow
 imageio-ffmpeg
+tzdata

@@ -50,6 +50,22 @@ python pipeline.py --video-pending                          # then make the vide
 
 `--voice-pending` voices every saved script in `output/` that doesn't have an MP3 yet. `--video-pending` makes a video for every voiced script that doesn't have one yet. Rendering takes a minute or two per video.
 
+## Posting with Postiz
+
+`publish.py` sends each finished video to [Postiz](https://postiz.com) as a **draft** on your YouTube, TikTok, Instagram and Facebook channels. Nothing is published: you open Postiz, watch each draft, edit it if you like, and schedule it yourself.
+
+1. Start a Postiz account and connect your four channels in it. Instagram has to be a Business or Creator account linked to a Facebook Page, and Facebook has to be a Page.
+2. In Postiz, go to **Settings → Developers** and copy your API key.
+3. Add it to `.env` as `POSTIZ_API_KEY=...`.
+4. After you've watched your new videos, double-click `send_to_postiz.bat` (or run `python publish.py`).
+
+Each draft gets a suggested time, one a day at 6:00 PM Central with Sundays off, picking up after the last one sent. Change `POSTIZ_POST_TIME` and `POSTIZ_TIMEZONE` in `.env`, or just change the time in Postiz. A video is only sent once; its `.json` remembers it.
+
+- `python publish.py --list` shows the channels it will use and Postiz's rules for each.
+- `python publish.py --dry-run` shows what it would send, without sending anything.
+- Set `POSTIZ_CHANNELS` to a comma-separated list of channel names or IDs to use only those.
+- Each platform's "made with AI" label is on, because the voice and script are AI-made. Set `POSTIZ_MADE_WITH_AI=no` to turn it off.
+
 ## Customizing
 
 - **Captions:** the colour comes from each script's `caption_style` (yellow, gold, red, cream, ...), white by default. Size, position and words per caption are at the top of `video.py`. Set `CAPTION_FONT` in `.env` to a `.ttf` path to change the font.

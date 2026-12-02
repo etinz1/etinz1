@@ -23,6 +23,8 @@ from elevenlabs import VoiceSettings
 from elevenlabs.client import ElevenLabs
 from pydantic import BaseModel
 
+from captions import post_text
+
 # Windows can't print emoji when output goes to a file or another program.
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
@@ -50,10 +52,6 @@ VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "nPczCjzI2devNBz1zQrb")
 OUTPUT_DIR = BASE_DIR / "output"
 MAX_WORDS = 120
 DEFAULT_TOPIC = "PILLAR A: The spiritual root of revenge trading and moving your stop loss."
-
-# Money topics get this line under the caption, so no one takes a Short as advice.
-DISCLAIMER = "Not financial advice. Faith and education, not a trade signal."
-DISCLAIMER_PILLARS = ("PILLAR A", "PILLAR B", "PILLAR C")
 
 system_prompt = (BASE_DIR / "system_prompt.xml").read_text(encoding="utf-8")
 
@@ -146,26 +144,6 @@ def generate_voiceover(text, save_path):
         print(f"❌ ElevenLabs Error: {e}")
         Path(save_path).unlink(missing_ok=True)  # don't leave a half-written MP3
         return None, None
-
-
-def post_text(video_data):
-    """The title, caption and hashtags to paste when posting the video."""
-    caption = video_data.get("caption") or video_data["hook"]
-    tags = [t if t.startswith("#") else f"#{t}"
-            for t in (tag.strip().replace(" ", "") for tag in video_data.get("hashtags", []))
-            if t]
-    lines = [
-        "TITLE (YouTube Shorts):",
-        video_data.get("title") or video_data["hook"],
-        "",
-        "CAPTION (Instagram, TikTok, Facebook, YouTube description):",
-        caption,
-    ]
-    if video_data.get("pillar_used", "").upper().startswith(DISCLAIMER_PILLARS):
-        lines += ["", DISCLAIMER]
-    if tags:
-        lines += ["", " ".join(tags)]
-    return "\n".join(lines) + "\n"
 
 
 def save_metadata(video_data, run_id):
