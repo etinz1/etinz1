@@ -214,8 +214,13 @@ def load_saved(needs_missing, needs_present=None):
     """Saved scripts missing `needs_missing` (and, if given, having `needs_present`)."""
     found = []
     for metadata_path in sorted(OUTPUT_DIR.glob("*.json")):
-        with open(metadata_path, encoding="utf-8") as f:
-            video_data = json.load(f)
+        try:
+            with open(metadata_path, encoding="utf-8") as f:
+                video_data = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            # Usually a stray quote mark after editing the script by hand.
+            print(f"⚠️ Skipping {metadata_path.name}: it can't be read ({e}). Check it in Notepad.")
+            continue
         if video_data.get(needs_missing):
             continue
         if needs_present and not (OUTPUT_DIR / f"{metadata_path.stem}.mp3").exists():
