@@ -18,15 +18,22 @@ Claude writes a 45–60 second video script, ElevenLabs turns it into a voiceove
 
 `.env` is in `.gitignore`, so your keys never get committed.
 
+## On Windows: double-click instead of typing
+
+- `make_videos.bat` voices every saved script, renders the videos, then opens `output`.
+- `write_scripts.bat` writes a script for every topic in `topics.txt`. Drag another topics file (like `topics_batch2.txt`) onto it to use that one instead.
+- `update.bat` downloads the latest pipeline files and updates the Python packages. Your `.env`, `topics.txt` and `output` folder aren't touched.
+
 ## Run
 
 ```bash
 python pipeline.py "PILLAR E: Grief that shows up on an ordinary Tuesday"
 ```
 
-With no topic it uses a default Pillar A topic. Each run writes three files to `output/`:
+With no topic it uses a default Pillar A topic. Each run writes four files to `output/`:
 
 - `chaplain_daily_xxxxxx.mp4`: the finished 1080x1920 video, ready to post
+- `chaplain_daily_xxxxxx_post.txt`: the title, caption and hashtags to paste when you post it (money topics also get a "not financial advice" line)
 - `chaplain_daily_xxxxxx.mp3`: the voiceover (hook + script)
 - `chaplain_daily_xxxxxx.json`: the script, B-roll search query, caption style, word timings and Pexels credits
 
@@ -47,6 +54,7 @@ python pipeline.py --video-pending                          # then make the vide
 
 - **Captions:** the colour comes from each script's `caption_style` (yellow, gold, red, cream, ...), white by default. Size, position and words per caption are at the top of `video.py`. Set `CAPTION_FONT` in `.env` to a `.ttf` path to change the font.
 
+- **Music:** make a `music` folder next to `pipeline.py` and drop royalty-free tracks in it (MP3, WAV or M4A; the YouTube Audio Library is a good free source). Each video gets one at random, quietly under the voice. Set `MUSIC_VOLUME` in `.env` (default `0.10`) to change how loud it is. Leave the folder out if you'd rather add trending sounds in each app.
 - **Persona and rules:** edit `system_prompt.xml`.
-- **Voice:** set `ELEVENLABS_VOICE_ID` in `.env`.
+- **Voice:** the default is ElevenLabs' "Brian". Set `ELEVENLABS_VOICE_ID` in `.env` to use another voice, such as a clone of your own. ElevenLabs' free plan doesn't include a commercial licence, so use a paid plan (Starter or above) before you monetize.
 - **Model:** change `CLAUDE_MODEL` in `pipeline.py`. `claude-sonnet-5-5` costs about half as much and works well for short scripts.

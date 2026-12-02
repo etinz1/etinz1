@@ -1,6 +1,7 @@
 """Turns a voiced script into a vertical MP4: stock B-roll, synced captions, voiceover."""
 
 import os
+import random
 import shutil
 import subprocess
 import tempfile
@@ -12,9 +13,11 @@ import requests
 from moviepy import (
     AudioFileClip,
     ColorClip,
+    CompositeAudioClip,
     CompositeVideoClip,
     ImageClip,
     VideoFileClip,
+    afx,
     concatenate_videoclips,
 )
 from PIL import Image, ImageDraw, ImageFont
@@ -27,6 +30,12 @@ CAPTION_FONT_SIZE = 92
 CAPTION_Y = int(HEIGHT * 0.60)
 PEXELS_SEARCH_URL = "https://api.pexels.com/videos/search"
 FALLBACK_QUERY = "calm nature light"
+
+# Drop royalty-free tracks (MP3, WAV, M4A) into a "music" folder next to this file
+# and each video gets one at random, quietly under the voice. No folder, no music.
+MUSIC_DIR = Path(__file__).parent / "music"
+MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.10"))
+MUSIC_FADE_SECONDS = 2
 
 FONT_CANDIDATES = [
     os.environ.get("CAPTION_FONT"),
@@ -144,7 +153,9 @@ def fetch_broll(query, clip_dir):
         return [], []
 
     paths, credits = [], []
-    for video in videos[:CLIPS_PER_VIDEO]:
+    for video in videos:
+        if len(paths) == CLIPS_PER_VIDEO:
+            break
         files = [f for f in video["video_files"]
                  if f.get("file_type") == "video/mp4" and f.get("height") and f["height"] >= f["width"]]
         if not files:
@@ -154,11 +165,17 @@ def fetch_broll(query, clip_dir):
         best = min(tall_enough, key=lambda f: f["height"]) if tall_enough else max(files, key=lambda f: f["height"])
 
         path = clip_dir / f"clip_{video['id']}.mp4"
-        with requests.get(best["link"], stream=True, timeout=120) as download:
-            download.raise_for_status()
-            with open(path, "wb") as f:
-                for chunk in download.iter_content(chunk_size=1 << 20):
-                    f.write(chunk)
+        try:
+            with requests.get(best["link"], stream=True, timeout=120) as download:
+                download.raise_for_status()
+                with open(path, "wb") as f:
+                    for chunk in download.iter_content(chunk_size=1 << 20):
+                        f.write(chunk)
+        except requests.RequestException as e:
+            # One bad download shouldn't sink the whole video; try the next clip.
+            print(f"⚠️ Skipped a clip that wouldn't download: {e}")
+            path.unlink(missing_ok=True)
+            continue
         paths.append(path)
         credits.append({"pexels_url": video.get("url"), "author": video.get("user", {}).get("name")})
     return paths, credits
@@ -177,15 +194,21 @@ def fit_vertical(path):
                 f"crop={WIDTH}:{HEIGHT},fps={FPS}",
          "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", str(fitted)],
         check=True,
+        capture_output=True,
     )
     return fitted
 
 
 def build_background(clip_paths, duration):
-    if not clip_paths:
+    sources = []
+    for path in clip_paths:
+        try:
+            sources.append(VideoFileClip(str(fit_vertical(path)), audio=False))
+        except Exception:
+            print(f"⚠️ Skipped a clip that wouldn't convert ({path.name}).")
+    if not sources:
         return ColorClip((WIDTH, HEIGHT), color=(18, 18, 24)).with_duration(duration), []
 
-    sources = [VideoFileClip(str(fit_vertical(p)), audio=False) for p in clip_paths]
     segments, t, i = [], 0.0, 0
     while t < duration:
         source = sources[i % len(sources)]
@@ -224,6 +247,27 @@ def build_captions(words, duration, color):
     return captions
 
 
+def pick_music():
+    if not MUSIC_DIR.is_dir():
+        return None
+    tracks = [p for p in MUSIC_DIR.iterdir() if p.suffix.lower() in (".mp3", ".wav", ".m4a")]
+    return random.choice(tracks) if tracks else None
+
+
+def mix_music(voice, duration):
+    """Lays a random track from the music folder under the voice, or returns the voice alone."""
+    track = pick_music()
+    if not track:
+        return voice, None
+    print(f"🎵 Adding music: {track.name}")
+    music = AudioFileClip(str(track))
+    bed = (music.with_effects([afx.AudioLoop(duration=duration)])
+           .with_effects([afx.MultiplyVolume(MUSIC_VOLUME),
+                          afx.AudioFadeIn(1),
+                          afx.AudioFadeOut(MUSIC_FADE_SECONDS)]))
+    return CompositeAudioClip([voice, bed]).with_duration(duration), music
+
+
 def make_video(video_data, audio_path, out_path):
     """Renders the finished vertical video. Returns Pexels credits for the clips used."""
     audio = AudioFileClip(str(audio_path))
@@ -233,6 +277,7 @@ def make_video(video_data, audio_path, out_path):
 
     clip_dir = Path(tempfile.mkdtemp(prefix="broll_"))
     sources = []
+    music = None
     try:
         print(f"🎞️ Finding B-roll for: {video_data['visual_theme']}")
         clip_paths, credits = fetch_broll(video_data["visual_theme"], clip_dir)
@@ -241,9 +286,11 @@ def make_video(video_data, audio_path, out_path):
         shade = ColorClip((WIDTH, HEIGHT), color=(0, 0, 0)).with_opacity(0.35).with_duration(duration)
         captions = build_captions(words, duration, caption_color(video_data.get("caption_style")))
 
+        soundtrack, music = mix_music(audio, duration)
+
         final = (CompositeVideoClip([background, shade, *captions], size=(WIDTH, HEIGHT))
                  .with_duration(duration)
-                 .with_audio(audio))
+                 .with_audio(soundtrack))
         print("🎬 Rendering video (this takes a minute or two)...")
         final.write_videofile(str(out_path), fps=FPS, codec="libx264", audio_codec="aac",
                               preset="medium", threads=4)
@@ -251,6 +298,8 @@ def make_video(video_data, audio_path, out_path):
         return credits
     finally:
         audio.close()
+        if music:
+            music.close()
         for source in sources:
             source.close()
         shutil.rmtree(clip_dir, ignore_errors=True)

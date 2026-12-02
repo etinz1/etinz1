@@ -10,18 +10,23 @@ Usage:
 
 import argparse
 import base64
-
+import json
 import os
 import sys
-import json
 import uuid
 from pathlib import Path
+from typing import List
 
 import anthropic
 from dotenv import load_dotenv
 from elevenlabs import VoiceSettings
 from elevenlabs.client import ElevenLabs
 from pydantic import BaseModel
+
+# Windows can't print emoji when output goes to a file or another program.
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(errors="replace")
 
 BASE_DIR = Path(__file__).parent
 load_dotenv(BASE_DIR / ".env")
@@ -39,13 +44,18 @@ claude_client = anthropic.Anthropic(
 elevenlabs_client = ElevenLabs(api_key=os.environ["ELEVENLABS_API_KEY"])
 
 CLAUDE_MODEL = "claude-opus-5-5"
-# "Adam" (deep, authoritative). Swap for any Voice ID from your ElevenLabs dashboard.
-VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "pNInz6obpgDQGcFmaJgB")
+# "Brian" (deep, warm narrator). Set ELEVENLABS_VOICE_ID in .env to use another
+# voice, such as a clone of your own from your ElevenLabs dashboard.
+VOICE_ID = os.environ.get("ELEVENLABS_VOICE_ID", "nPczCjzI2devNBz1zQrb")
 OUTPUT_DIR = BASE_DIR / "output"
 MAX_WORDS = 120
 DEFAULT_TOPIC = "PILLAR A: The spiritual root of revenge trading and moving your stop loss."
 
-system_prompt = (BASE_DIR / "system_prompt.xml").read_text()
+# Money topics get this line under the caption, so no one takes a Short as advice.
+DISCLAIMER = "Not financial advice. Faith and education, not a trade signal."
+DISCLAIMER_PILLARS = ("PILLAR A", "PILLAR B", "PILLAR C")
+
+system_prompt = (BASE_DIR / "system_prompt.xml").read_text(encoding="utf-8")
 
 
 class VideoScript(BaseModel):
@@ -54,6 +64,9 @@ class VideoScript(BaseModel):
     script: str
     visual_theme: str
     caption_style: str
+    title: str
+    caption: str
+    hashtags: List[str]
 
 
 def generate_daily_script(topic):
@@ -135,11 +148,34 @@ def generate_voiceover(text, save_path):
         return None, None
 
 
+def post_text(video_data):
+    """The title, caption and hashtags to paste when posting the video."""
+    caption = video_data.get("caption") or video_data["hook"]
+    tags = [t if t.startswith("#") else f"#{t}"
+            for t in (tag.strip().replace(" ", "") for tag in video_data.get("hashtags", []))
+            if t]
+    lines = [
+        "TITLE (YouTube Shorts):",
+        video_data.get("title") or video_data["hook"],
+        "",
+        "CAPTION (Instagram, TikTok, Facebook, YouTube description):",
+        caption,
+    ]
+    if video_data.get("pillar_used", "").upper().startswith(DISCLAIMER_PILLARS):
+        lines += ["", DISCLAIMER]
+    if tags:
+        lines += ["", " ".join(tags)]
+    return "\n".join(lines) + "\n"
+
+
 def save_metadata(video_data, run_id):
     metadata_path = OUTPUT_DIR / f"{run_id}.json"
-    with open(metadata_path, "w") as f:
+    with open(metadata_path, "w", encoding="utf-8") as f:
         json.dump(video_data, f, indent=2)
-    print(f"📝 Metadata saved to: {metadata_path}")
+    post_path = OUTPUT_DIR / f"{run_id}_post.txt"
+    post_path.write_text(post_text(video_data), encoding="utf-8")
+    print(f"📝 Script saved to: {metadata_path}")
+    print(f"📝 Post text saved to: {post_path}")
 
 
 def voice_and_save(video_data, run_id):
@@ -178,7 +214,7 @@ def load_saved(needs_missing, needs_present=None):
     """Saved scripts missing `needs_missing` (and, if given, having `needs_present`)."""
     found = []
     for metadata_path in sorted(OUTPUT_DIR.glob("*.json")):
-        with open(metadata_path) as f:
+        with open(metadata_path, encoding="utf-8") as f:
             video_data = json.load(f)
         if video_data.get(needs_missing):
             continue
