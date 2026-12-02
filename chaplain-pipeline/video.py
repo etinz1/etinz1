@@ -29,7 +29,13 @@ CLIPS_PER_VIDEO = 5
 CAPTION_FONT_SIZE = 92
 CAPTION_Y = int(HEIGHT * 0.60)
 PEXELS_SEARCH_URL = "https://api.pexels.com/videos/search"
+PIXABAY_SEARCH_URL = "https://pixabay.com/api/videos/"
 FALLBACK_QUERY = "calm nature light"
+MAX_CLIP_BYTES = 80 * 1024 * 1024  # skip giant 4K files; they're slow and get scaled down anyway
+
+# Your own clips (MP4 or MOV) in a "broll" folder next to this file. Used when no
+# stock footage key is set, or a search finds nothing. Five are picked at random.
+BROLL_DIR = Path(__file__).parent / "broll"
 
 # Drop royalty-free tracks (MP3, WAV, M4A) into a "music" folder next to this file
 # and each video gets one at random, quietly under the voice. No folder, no music.
@@ -131,14 +137,14 @@ def render_caption(text, font, color):
     return np.array(image)
 
 
-def fetch_broll(query, clip_dir):
-    """Downloads portrait stock clips from Pexels for the script's visual theme."""
-    api_key = os.environ.get("PEXELS_API_KEY")
-    if not api_key:
-        raise RuntimeError("PEXELS_API_KEY is missing from .env")
-
+def search_queries(query):
     short_query = " ".join(query.split()[:2])
-    for attempt in dict.fromkeys([query, short_query, FALLBACK_QUERY]):
+    return list(dict.fromkeys([query, short_query, FALLBACK_QUERY]))
+
+
+def pexels_candidates(query, api_key):
+    """Portrait Pexels clips as [{"url", "credit"}]."""
+    for attempt in search_queries(query):
         response = requests.get(
             PEXELS_SEARCH_URL,
             headers={"Authorization": api_key},
@@ -150,12 +156,10 @@ def fetch_broll(query, clip_dir):
         if videos:
             break
     else:
-        return [], []
+        return []
 
-    paths, credits = [], []
+    found = []
     for video in videos:
-        if len(paths) == CLIPS_PER_VIDEO:
-            break
         files = [f for f in video["video_files"]
                  if f.get("file_type") == "video/mp4" and f.get("height") and f["height"] >= f["width"]]
         if not files:
@@ -163,13 +167,60 @@ def fetch_broll(query, clip_dir):
         # Smallest file that's still at least 1280 tall keeps downloads quick.
         tall_enough = [f for f in files if f["height"] >= 1280]
         best = min(tall_enough, key=lambda f: f["height"]) if tall_enough else max(files, key=lambda f: f["height"])
+        found.append({"url": best["link"],
+                      "credit": {"source": "Pexels", "url": video.get("url"),
+                                 "author": video.get("user", {}).get("name")}})
+    return found
 
-        path = clip_dir / f"clip_{video['id']}.mp4"
+
+def cover_scale(rendition):
+    """How much a clip must be enlarged to fill 1080x1920 (1.0 or less means no blur)."""
+    return max(WIDTH / rendition["width"], HEIGHT / rendition["height"])
+
+
+def pixabay_candidates(query, api_key):
+    """Pixabay clips as [{"url", "credit"}], vertical ones first (most are landscape)."""
+    for attempt in search_queries(query):
+        response = requests.get(
+            PIXABAY_SEARCH_URL,
+            params={"key": api_key, "q": attempt[:100], "safesearch": "true", "per_page": 20},
+            timeout=30,
+        )
+        response.raise_for_status()
+        hits = response.json().get("hits", [])
+        if hits:
+            break
+    else:
+        return []
+
+    found = []
+    for hit in hits:
+        renditions = [r for r in hit.get("videos", {}).values()
+                      if r.get("url") and r.get("width") and r.get("height")
+                      and 0 < r.get("size", 0) <= MAX_CLIP_BYTES]
+        if not renditions:
+            continue
+        sharp = [r for r in renditions if cover_scale(r) <= 1.0]
+        best = (min(sharp, key=lambda r: r["size"]) if sharp
+                else min(renditions, key=cover_scale))
+        found.append({"url": best["url"], "portrait": best["height"] > best["width"],
+                      "credit": {"source": "Pixabay", "url": hit.get("pageURL"),
+                                 "author": hit.get("user")}})
+    found.sort(key=lambda c: not c["portrait"])
+    return found
+
+
+def download(candidates, clip_dir):
+    paths, credits = [], []
+    for n, candidate in enumerate(candidates):
+        if len(paths) == CLIPS_PER_VIDEO:
+            break
+        path = clip_dir / f"clip_{n}.mp4"
         try:
-            with requests.get(best["link"], stream=True, timeout=120) as download:
-                download.raise_for_status()
+            with requests.get(candidate["url"], stream=True, timeout=120) as response:
+                response.raise_for_status()
                 with open(path, "wb") as f:
-                    for chunk in download.iter_content(chunk_size=1 << 20):
+                    for chunk in response.iter_content(chunk_size=1 << 20):
                         f.write(chunk)
         except requests.RequestException as e:
             # One bad download shouldn't sink the whole video; try the next clip.
@@ -177,16 +228,55 @@ def fetch_broll(query, clip_dir):
             path.unlink(missing_ok=True)
             continue
         paths.append(path)
-        credits.append({"pexels_url": video.get("url"), "author": video.get("user", {}).get("name")})
+        credits.append(candidate["credit"])
     return paths, credits
 
 
-def fit_vertical(path):
+def local_clips():
+    if not BROLL_DIR.is_dir():
+        return []
+    clips = [p for p in BROLL_DIR.iterdir() if p.suffix.lower() in (".mp4", ".mov")]
+    return random.sample(clips, min(CLIPS_PER_VIDEO, len(clips)))
+
+
+def fetch_broll(query, clip_dir):
+    """Finds footage for the script's visual theme: Pexels, then Pixabay, then the broll folder.
+
+    Returns (clip paths, credits). Empty lists mean a plain dark background.
+    """
+    sources = [("Pexels", "PEXELS_API_KEY", pexels_candidates),
+               ("Pixabay", "PIXABAY_API_KEY", pixabay_candidates)]
+    for name, env_key, search in sources:
+        api_key = os.environ.get(env_key, "").strip()
+        if not api_key or api_key.startswith("your-"):
+            continue
+        try:
+            candidates = search(query, api_key)
+        except (requests.RequestException, ValueError) as e:
+            print(f"⚠️ {name} search didn't work ({e}). Check {env_key} in .env.")
+            continue
+        paths, credits = download(candidates, clip_dir)
+        if paths:
+            print(f"🎞️ Using {len(paths)} clip(s) from {name}.")
+            return paths, credits
+        print(f"⚠️ {name} found no usable clips for: {query}")
+
+    clips = local_clips()
+    if clips:
+        print(f"🎞️ Using {len(clips)} clip(s) from your broll folder.")
+        return clips, [{"source": "your broll folder", "file": p.name} for p in clips]
+
+    print("⚠️ No footage found, so this video gets a plain dark background. "
+          "Add PIXABAY_API_KEY to .env, or put clips in a broll folder.")
+    return [], []
+
+
+def fit_vertical(path, work_dir):
     """Scales a clip to cover 1080x1920 and crops the overflow from the centre.
 
     Done once up front with ffmpeg, which is far faster than resizing frame by frame.
     """
-    fitted = path.with_name(f"fitted_{path.name}")
+    fitted = work_dir / f"fitted_{len(list(work_dir.glob('fitted_*')))}.mp4"
     subprocess.run(
         [imageio_ffmpeg.get_ffmpeg_exe(), "-loglevel", "error", "-y", "-i", str(path),
          "-t", str(SECONDS_PER_CLIP),
@@ -199,11 +289,11 @@ def fit_vertical(path):
     return fitted
 
 
-def build_background(clip_paths, duration):
+def build_background(clip_paths, duration, work_dir):
     sources = []
     for path in clip_paths:
         try:
-            sources.append(VideoFileClip(str(fit_vertical(path)), audio=False))
+            sources.append(VideoFileClip(str(fit_vertical(path, work_dir)), audio=False))
         except Exception:
             print(f"⚠️ Skipped a clip that wouldn't convert ({path.name}).")
     if not sources:
@@ -269,7 +359,7 @@ def mix_music(voice, duration):
 
 
 def make_video(video_data, audio_path, out_path):
-    """Renders the finished vertical video. Returns Pexels credits for the clips used."""
+    """Renders the finished vertical video. Returns credits for the footage used."""
     audio = AudioFileClip(str(audio_path))
     duration = audio.duration
     spoken_text = f"{video_data['hook']} {video_data['script']}"
@@ -281,7 +371,7 @@ def make_video(video_data, audio_path, out_path):
     try:
         print(f"🎞️ Finding B-roll for: {video_data['visual_theme']}")
         clip_paths, credits = fetch_broll(video_data["visual_theme"], clip_dir)
-        background, sources = build_background(clip_paths, duration)
+        background, sources = build_background(clip_paths, duration, clip_dir)
         # Darken the footage so captions stay readable on bright clips.
         shade = ColorClip((WIDTH, HEIGHT), color=(0, 0, 0)).with_opacity(0.35).with_duration(duration)
         captions = build_captions(words, duration, caption_color(video_data.get("caption_style")))

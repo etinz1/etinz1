@@ -6,7 +6,7 @@ Claude writes a 45–60 second video script, ElevenLabs turns it into a voiceove
 
 1. **Get a Claude API key:** sign in at [platform.claude.com](https://platform.claude.com), add billing under **Settings → Billing**, then create a key under **Settings → API Keys**. Create it inside a workspace so it starts with `sk-ant-api`. Copy it right away; it's only shown once. If your key starts with `sk-ant-usr-`, also set `ANTHROPIC_WORKSPACE_ID` in `.env`.
 2. **Get an ElevenLabs API key:** in your ElevenLabs dashboard, open your profile and go to **API Keys**.
-3. **Get a free Pexels API key** at [pexels.com/api](https://www.pexels.com/api/) for the stock footage. Without it, everything but the video step still works.
+3. **Get a free stock footage key** from [Pixabay](https://pixabay.com/api/docs/) (sign up, and your key shows on that page) or [Pexels](https://www.pexels.com/api/). Pexels is tried first when both are set. You can also put your own clips (MP4 or MOV) in a `broll` folder next to `pipeline.py`; they're used when no key is set or a search finds nothing. With none of these, videos get a plain dark background.
 4. **Install and configure:**
 
    ```bash
@@ -35,7 +35,7 @@ With no topic it uses a default Pillar A topic. Each run writes four files to `o
 - `chaplain_daily_xxxxxx.mp4`: the finished 1080x1920 video, ready to post
 - `chaplain_daily_xxxxxx_post.txt`: the title, caption and hashtags to paste when you post it (money topics also get a "not financial advice" line)
 - `chaplain_daily_xxxxxx.mp3`: the voiceover (hook + script)
-- `chaplain_daily_xxxxxx.json`: the script, B-roll search query, caption style, word timings and Pexels credits
+- `chaplain_daily_xxxxxx.json`: the script, B-roll search query, caption style, word timings and footage credits
 
 ## Write now, voice later
 

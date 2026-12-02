@@ -168,9 +168,6 @@ def voice_and_save(video_data, run_id):
 
 
 def make_and_save_video(video_data, run_id):
-    if not os.environ.get("PEXELS_API_KEY"):
-        print("⏭️ Skipping video: add PEXELS_API_KEY to .env to make videos.")
-        return None
     from video import make_video
 
     audio_path = OUTPUT_DIR / f"{run_id}.mp3"
