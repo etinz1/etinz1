@@ -3,7 +3,8 @@ name: trader-futures
 description: >-
   MNQ Futures Planner. Plans and tracks Micro E-mini Nasdaq-100 (MNQ) day
   trades, long or short, in real futures dollars ($2 a point a contract).
-  Defaults: 4 contracts, stop for the day at +$500 or -$550. Finds the
+  Defaults: 1 contract, $150 max loss and $200 target per trade, done for the
+  day at +$500 or -$550. Finds the
   opening-range breakout and key levels, sets a tick-exact stop and target,
   says PASS or BLOCK against the daily limits, logs fills and says when to
   flatten. Never places an order. Use when the user says "MNQ", "futures",
@@ -36,10 +37,14 @@ the project root every time: the log is `trader/state/futures.json` there.
 
 | | |
 | --- | --- |
-| 1 point | $2 a contract, $8 for 4 |
-| 1 tick (0.25) | $0.50 a contract, $2 for 4 |
-| +$500 | 62.5 points on 4 contracts |
-| -$550 | 68.75 points on 4 contracts |
+| 1 point | $2 a contract |
+| 1 tick (0.25) | $0.50 a contract |
+| $150 max loss per trade | 75 points on 1 contract |
+| $200 target per trade | 100 points on 1 contract |
+| Daily limits | +$500 is three full targets; after three full stops (-$450) only a stop of 50 points or less still fits |
+
+1 contract is the user's choice: $150 on 4 contracts is an 18.75-point stop,
+less than MNQ's typical 5-minute bar.
 
 ## Rules
 
@@ -50,9 +55,11 @@ never to get a blocked trade through.
   daily loss limit, the plan is blocked and it says how many contracts fit.
 - Done for the day at `daily_profit_target_usd` or `daily_loss_limit_usd`.
 - Default stop: the opening-range midpoint, or `max_stop_points` from the
-  entry if nearer. Default target: the same distance (1R).
+  entry if nearer. Default target: `target_per_trade_usd` (null = the same
+  distance as the stop).
 - Entries from 9:45 to 15:30 ET, flat by 15:55, earlier on early closes.
-- `max_loss_per_trade_usd` is optional (null = only the daily limit).
+- `max_loss_per_trade_usd` is a hard limit, measured before fees (null = only
+  the daily limit, which is after fees).
 - `fee_per_side_usd` is per contract per side. At 0, results are before fees.
 
 ## Steps
@@ -71,9 +78,10 @@ never to get a blocked trade through.
 
 ## The breakout rule has not shown an edge
 
-On 49 sessions, 2026-10-20 to 2026-12-29, the default rule at 4 contracts hit
-its target 20 times and its stop 28: -$4,062 before fees. Other stop sizes and
-contract counts lost too. Tell the user this when they lean on `signal`, and
+On 49 sessions, 2026-10-20 to 2026-12-29, the default rule at 1 contract hit
+its target 18 times and its stop 30: -$900 before fees.
+Break-even is about 43% wins before fees when the stop is the full 75 points.
+Other stop sizes and contract counts did not show a dependable gain either. Tell the user this when they lean on `signal`, and
 rerun `history` for current numbers. Do not hunt for settings that make the
 past look good: with this few days that is curve fitting.
 

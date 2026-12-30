@@ -92,6 +92,9 @@ def load_config(path):
     m = c.get("max_loss_per_trade_usd")
     if m is not None and (not num(m) or m <= 0):
         raise FuturesError("config: max_loss_per_trade_usd must be null or above 0")
+    m = c.get("target_per_trade_usd")
+    if m is not None and (not num(m) or m <= 0):
+        raise FuturesError("config: target_per_trade_usd must be null or above 0")
     m = c.get("max_stop_points")
     if m is not None and (not num(m) or m < TICK or not on_tick(m)):
         raise FuturesError("config: max_stop_points must be null or a multiple of 0.25")
@@ -271,6 +274,13 @@ def default_stop(side, entry, rng, cap):
     return tick_up(mid if cap is None else min(mid, entry + cap))
 
 
+def default_target(side, entry, stop, n, usd):
+    """The price that makes `usd` on n contracts, or 1R when usd is None."""
+    if usd is None:
+        return 2 * entry - stop
+    return entry + sign(side) * tick_up(usd / (POINT_USD * n))
+
+
 def check(side, entry, stop, target, n, cfg, pnl, pos, et):
     """(reasons to block, numbers). Pure."""
     k, fee = sign(side), cfg["fee_per_side_usd"]
@@ -278,7 +288,7 @@ def check(side, entry, stop, target, n, cfg, pnl, pos, et):
     per = risk_pts * POINT_USD + 2 * fee
     loss, gain = per * n, (gain_pts * POINT_USD - 2 * fee) * n
     room, goal = cfg["daily_loss_limit_usd"] + pnl, cfg["daily_profit_target_usd"] - pnl
-    cap = min(room, cfg["max_loss_per_trade_usd"] or room)
+    trade_cap = cfg["max_loss_per_trade_usd"] or math.inf      # before fees; the daily limit is after
     why = []
     for name, p in (("entry", entry), ("stop", stop), ("target", target)):
         if not on_tick(p):
@@ -290,18 +300,20 @@ def check(side, entry, stop, target, n, cfg, pnl, pos, et):
     if pos:
         why.append("a %s position is still open in the log" % pos["side"])
     if n < 1 or n > cfg["contracts"]:
-        why.append("%d contracts: your size is 1 to %d" % (n, cfg["contracts"]))
+        why.append("%d contracts: your maximum is %d" % (n, cfg["contracts"]))
     if risk_pts <= 0:
         why.append("the stop is on the wrong side of the entry")
     if gain_pts <= 0:
         why.append("the target is on the wrong side of the entry")
     fit = 0
     if risk_pts > 0:
-        fit = max(0, min(cfg["contracts"], int(cap / per + 1e-9)))
-        if room > 0 and loss > cap + 1e-9:
-            why.append("loss at the stop %s is over the %s you have left (%s)" % (
-                money(loss), money(cap),
-                "%d contract%s would fit" % (fit, "" if fit == 1 else "s") if fit else "not even 1 contract fits"))
+        raw = risk_pts * POINT_USD
+        fit = max(0, int(min(cfg["contracts"], room / per + 1e-9, trade_cap / raw + 1e-9)))
+        fits = "%d contract%s would fit" % (fit, "" if fit == 1 else "s") if fit else "not even 1 contract fits"
+        if raw * n > trade_cap + 1e-9:
+            why.append("loss at the stop %s is over your %s limit per trade (%s)" % (money(raw * n), money(trade_cap), fits))
+        if room > 0 and loss > room + 1e-9:
+            why.append("loss at the stop %s is over the %s left for today (%s)" % (money(loss), money(room), fits))
         if gain_pts > 0 and gain_pts / risk_pts < cfg["min_reward_risk"] - 1e-9:
             why.append("reward to risk %.2f is under %.2f" % (gain_pts / risk_pts, cfg["min_reward_risk"]))
     if not E.session(et.date()):
@@ -334,8 +346,10 @@ def cmd_plan(a, cfg, now, state):
             entry = s["trigger"]["price"]
         if stop is None:
             stop = default_stop(side, entry, s["range"], cfg["max_stop_points"])
-    target = a.target if a.target is not None else entry + (entry - stop)      # 1R
     n = a.contracts if a.contracts is not None else cfg["contracts"]
+    if n < 1:
+        raise FuturesError("--contracts must be 1 or more")
+    target = a.target if a.target is not None else default_target(side, entry, stop, n, cfg["target_per_trade_usd"])
     pnl, pos = book(state, trade_date(et), cfg["fee_per_side_usd"])
     why, x = check(side, entry, stop, target, n, cfg, pnl, pos, et)
     print("PLAN  %s %d %s, entry %.2f" % ("BUY" if side == "long" else "SELL SHORT", n, SYMBOL, entry))
@@ -457,7 +471,7 @@ def cmd_undo(a, cfg, now, state):
 
 def replay_day(bars, day, cfg):
     """The default rule on one past session: first break either way, stop from
-    default_stop, target 1R, flat at flat_by. One trade. A bar that
+    default_stop, target from default_target, flat at flat_by. One trade. A bar that
     touches both stop and target counts as the stop."""
     rng = opening_range(bars, day, cfg["or_minutes"])
     if not rng:
@@ -468,10 +482,11 @@ def replay_day(bars, day, cfg):
         return {"day": day, "result": "no trigger", "usd": 0.0}
     side, entry, n = t["side"], t["price"], cfg["contracts"]
     k, stop = sign(side), default_stop(side, entry, rng, cfg["max_stop_points"])
-    target, fee = 2 * entry - stop, cfg["fee_per_side_usd"]
-    risk = (abs(entry - stop) * POINT_USD + 2 * fee) * n
-    cap = min(cfg["daily_loss_limit_usd"], cfg["max_loss_per_trade_usd"] or math.inf)
-    if risk > cap:
+    fee = cfg["fee_per_side_usd"]
+    target = default_target(side, entry, stop, n, cfg["target_per_trade_usd"])
+    raw = abs(entry - stop) * POINT_USD * n
+    risk = raw + 2 * fee * n
+    if risk > cfg["daily_loss_limit_usd"] or raw > (cfg["max_loss_per_trade_usd"] or math.inf):
         return {"day": day, "result": "blocked", "usd": 0.0, "side": side, "risk": risk}
     res, px = "time", entry
     for b in bars:

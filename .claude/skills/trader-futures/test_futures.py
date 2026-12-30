@@ -11,7 +11,8 @@ import futures as F
 
 CFG = F.load_config(os.path.join(F.HERE, "config.json"))
 CFG.update(contracts=4, daily_profit_target_usd=500, daily_loss_limit_usd=550,
-           max_loss_per_trade_usd=None, max_stop_points=62.5, fee_per_side_usd=0)
+           max_loss_per_trade_usd=None, max_stop_points=62.5,
+           target_per_trade_usd=None, fee_per_side_usd=0)
 DAY = dt.date(2026, 12, 29)
 AT = dt.datetime(2026, 12, 29, 10, 0)
 
@@ -86,7 +87,16 @@ class Check(unittest.TestCase):
 
     def test_fees_and_per_trade_cap(self):
         self.assertEqual(ck(fee_per_side_usd=1)[1]["loss"], 408)
-        self.assertTrue(ck(max_loss_per_trade_usd=250)[0])
+        self.assertIn("2 contracts would fit", ck(max_loss_per_trade_usd=250)[0][0])
+        one = dict(contracts=1, max_loss_per_trade_usd=150, fee_per_side_usd=1)
+        self.assertEqual(ck(n=1, stop=28025, target=28200, **one)[0], [])       # the cap is before fees
+        self.assertIn("limit per trade", ck(n=1, stop=28024.75, target=28200, **one)[0][0])
+        self.assertIn("left for today", ck(n=1, stop=28025, target=28200, pnl=-450, **one)[0][0])
+
+    def test_target_in_dollars(self):
+        self.assertEqual(F.default_target("long", 28100, 28025, 1, 200), 28200)
+        self.assertEqual(F.default_target("short", 28100, 28175, 1, 200), 28000)
+        self.assertEqual(F.default_target("long", 28100, 28050, 4, None), 28150)
 
 
 class Stop(unittest.TestCase):
