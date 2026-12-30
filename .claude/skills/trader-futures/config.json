@@ -1,0 +1,12 @@
+{
+  "contracts": 4,
+  "daily_profit_target_usd": 500,
+  "daily_loss_limit_usd": 550,
+  "max_loss_per_trade_usd": null,
+  "max_stop_points": 62.5,
+  "min_reward_risk": 1.0,
+  "fee_per_side_usd": 0,
+  "or_minutes": 15,
+  "no_entries_after": "15:30",
+  "flat_by": "15:55"
+}
